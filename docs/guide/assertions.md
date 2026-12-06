@@ -5,9 +5,9 @@
 `expect(target, cassette=None, ...)` accepts a compiled LangGraph graph (`create_agent(...)` or `StateGraph.compile()`), a `TurnRunner`, or an existing `EvalSession`. Every `.prompt(...)`, deterministic assertion, and judge assertion queues a step and returns `self`; `await` runs the entire chain in order and returns the `EvalSession`:
 
 ```python
-from langgraph_evals import expect
+from langgraph_evals import ExpectChain, expect
 
-session = await (
+chain: ExpectChain = (
     expect(agent, cassette="router.json")
     .prompt("hello")
     .assert_text_response()
@@ -18,6 +18,46 @@ session = await (
     .assert_tool_called("job_search_tool")
     .assert_follow_trajectory(["job_search_tool"])
 )
+session = await chain
+```
+
+To work directly with the context manager without subclassing `RecordableMixin`, use `record(...)`:
+
+```python
+from langgraph_evals import record
+
+with record(agent, "router.json") as session:
+    await session.prompt("hello")
+    session.assert_text_response()
+```
+
+## Custom `TurnRunner`
+
+Any object implementing `async def run_turn(self, messages, config=None) -> TurnRecord` satisfies the `TurnRunner` protocol and can be passed to `EvalSession`, `expect()`, or `record()`:
+
+```python
+from collections.abc import Sequence
+from typing import Any
+
+from langchain_core.messages import BaseMessage
+from langgraph_evals import EvalSession, TurnRecord, TurnRunner
+
+
+class EchoRunner:
+    async def run_turn(
+        self,
+        messages: Sequence[BaseMessage | dict[str, Any]],
+        config: dict[str, Any] | None = None,
+    ) -> TurnRecord:
+        last = messages[-1]
+        prompt = last["content"] if isinstance(last, dict) else str(last.content)
+        return TurnRecord(prompt=prompt, response_text=f"Echo: {prompt}")
+
+
+runner: TurnRunner = EchoRunner()
+with EvalSession(runner, cassette="echo.json") as session:
+    await session.prompt("ping")
+    session.assert_response("Echo: ping")
 ```
 
 ## `EvalSession`
@@ -94,4 +134,36 @@ class RouterAgent(RecordableMixin):
 
 # Option 3: per session or per assertion
 await agent.assert_relevant(judge=judge)
+```
+
+### Implementing a Custom `Judge`
+
+```python
+from langgraph_evals import Judge, JudgeVerdict
+
+
+class KeywordJudge:
+    @property
+    def judge_id(self) -> str:
+        return "keyword-judge-v1"
+
+    async def evaluate(
+        self,
+        *,
+        kind: str,
+        prompt: str,
+        response_text: str,
+        expectation: str,
+    ) -> JudgeVerdict:
+        passed = expectation.lower() in response_text.lower()
+        return JudgeVerdict(
+            passed=passed,
+            score=1.0 if passed else 0.0,
+            reason="Matched expected keyword." if passed else "Expected keyword missing.",
+            judge_id=self.judge_id,
+        )
+
+
+custom_judge: Judge = KeywordJudge()
+await agent.assert_satisfy("python", judge=custom_judge)
 ```

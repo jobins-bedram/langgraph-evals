@@ -42,8 +42,15 @@ Represents one executed or replayed agent turn:
 Supports `+` for summing across turns and `.where(field, op, value)`:
 
 ```python
-usage.where("input", "<=", 5000)
-usage.where("total", "<", 8000)
+from langgraph_evals import TokenUsage
+
+turn_1 = TokenUsage(input=120, output=45, total=165)
+turn_2 = TokenUsage(input=80, output=35, total=115)
+combined = turn_1 + turn_2
+
+assert combined.total == 280
+assert combined.where("input", "<=", 5000)
+assert combined.where("total", "<", 8000)
 ```
 
 Supported operators: `==`, `!=`, `<`, `<=`, `>`, `>=`.
@@ -57,6 +64,35 @@ Supported operators: `==`, `!=`, `<`, `<=`, `>`, `>=`.
 | `reason` | `str` | Concise judge explanation |
 | `judge_id` | `str` | Identifier of the judge that produced the verdict |
 
+### Constructing Models Directly
+
+```python
+from langgraph_evals import JudgeVerdict, TokenUsage, ToolCallRecord, TurnRecord
+
+tool_call = ToolCallRecord(
+    id="tc_1",
+    name="job_search_tool",
+    args={"query": "python"},
+    output=[{"title": "Python Engineer"}],
+    status="ok",
+    duration_s=0.12,
+)
+turn = TurnRecord(
+    prompt="Find python jobs",
+    response_text="Found 1 Python Engineer role.",
+    tool_calls=[tool_call],
+    nodes_visited=["agent", "tools", "agent"],
+    usage=TokenUsage(input=100, output=40, total=140),
+    response_time_s=0.45,
+)
+verdict = JudgeVerdict(
+    passed=True,
+    score=0.95,
+    reason="Directly answers with matching job results.",
+    judge_id="custom-judge",
+)
+```
+
 ## `EvalCallbackHandler`
 
 `EvalCallbackHandler` subclasses `langchain_core.callbacks.AsyncCallbackHandler`:
@@ -64,16 +100,33 @@ Supported operators: `==`, `!=`, `<`, `<=`, `>`, `>=`.
 - Captures `on_tool_start`, `on_tool_end`, and `on_tool_error` with parsed arguments, output, status (`"ok"` or `"error"`), and elapsed duration.
 - Captures `on_llm_end` and sums `usage_metadata` (with fallback to `llm_output["token_usage"]`) across all LLM calls in every graph node.
 
-## `wrap_graph`
+```python
+from langgraph_evals import EvalCallbackHandler
+
+handler = EvalCallbackHandler()
+await compiled_graph.ainvoke(
+    {"messages": [{"role": "user", "content": "Find python jobs"}]},
+    config={"callbacks": [handler]},
+)
+
+print(handler.tool_calls)
+print(handler.usage.total)
+handler.reset()
+```
+
+## `wrap_graph` & `GraphRunner`
 
 ```python
-from langgraph_evals import wrap_graph
+from langgraph_evals import GraphRunner, wrap_graph
 
-runner = wrap_graph(
+runner: GraphRunner = wrap_graph(
     compiled_graph,
     input_builder=None,
     output_extractor=None,
 )
+
+turn = await runner.run_turn([{"role": "user", "content": "Find python jobs"}])
+print(turn.response_text, turn.nodes_visited, turn.tool_calls, turn.usage)
 ```
 
 `GraphRunner.run_turn(messages, config=None)` streams the compiled graph using `astream_events(..., version="v2")`:
