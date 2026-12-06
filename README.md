@@ -1,8 +1,12 @@
 # langgraph-evals
 
+[![Docs](https://img.shields.io/badge/docs-GitHub%20Pages-blue)](https://jobins-bedram.github.io/langgraph-evals/)
+
 Evaluation, cassette recording, and assertion framework for LangGraph agents.
 
 Depends only on `langchain-core`, `langgraph`, and `pydantic`.
+
+**Documentation:** [https://jobins-bedram.github.io/langgraph-evals/](https://jobins-bedram.github.io/langgraph-evals/)
 
 ## Installation
 
