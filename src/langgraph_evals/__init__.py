@@ -1,13 +1,42 @@
 from langgraph_evals.callbacks import EvalCallbackHandler
+from langgraph_evals.cassette import (
+    CASSETTE_SCHEMA_VERSION,
+    CassetteMissError,
+    CassetteStore,
+    JudgeCassetteStore,
+    compute_judge_key,
+    compute_turn_key,
+    resolve_cassette_path,
+)
+from langgraph_evals.config import RecordMode, configure, get_record_mode, reset_config
+from langgraph_evals.judge import Judge, StructuredLLMJudge
+from langgraph_evals.mixin import RecordableMixin
 from langgraph_evals.models import JudgeVerdict, TokenUsage, ToolCallRecord, TurnRecord
 from langgraph_evals.runner import GraphRunner, wrap_graph
+from langgraph_evals.session import EvalSession, TurnRunner
 
 __all__ = [
+    "CASSETTE_SCHEMA_VERSION",
+    "CassetteMissError",
+    "CassetteStore",
     "EvalCallbackHandler",
+    "EvalSession",
     "GraphRunner",
+    "Judge",
+    "JudgeCassetteStore",
     "JudgeVerdict",
+    "RecordMode",
+    "RecordableMixin",
+    "StructuredLLMJudge",
     "TokenUsage",
     "ToolCallRecord",
     "TurnRecord",
+    "TurnRunner",
+    "compute_judge_key",
+    "compute_turn_key",
+    "configure",
+    "get_record_mode",
+    "reset_config",
+    "resolve_cassette_path",
     "wrap_graph",
 ]
