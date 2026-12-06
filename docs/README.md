@@ -23,15 +23,22 @@ footer: langgraph-evals documentation
 ## Quick Taste
 
 ```python
-async def test_router_agent() -> None:
-    with RouterAgent.record("router.json") as agent:
-        await agent.prompt("hello")
-        agent.assert_text_response()
-        agent.assert_tool_not_called(["job_search_tool"])
-        agent.assert_response_time_lt(5)
-        await agent.assert_relevant()
+from langchain.agents import create_agent
+from langgraph_evals import expect
 
-        await agent.prompt("suggest python developer jobs")
-        agent.assert_tool_called("job_search_tool")
-        agent.assert_follow_trajectory(["job_search_tool"])
+agent = create_agent(model="google_genai:gemini-4-hydrogen", tools=[job_search_tool])
+
+
+async def test_router_agent() -> None:
+    await (
+        expect(agent, cassette="router.json")
+        .prompt("hello")
+        .assert_text_response()
+        .assert_tool_not_called(["job_search_tool"])
+        .assert_response_time_lt(5)
+        .assert_relevant()
+        .prompt("suggest python developer jobs")
+        .assert_tool_called("job_search_tool")
+        .assert_follow_trajectory(["job_search_tool"])
+    )
 ```

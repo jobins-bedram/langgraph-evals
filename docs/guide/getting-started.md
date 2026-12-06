@@ -10,29 +10,49 @@ uv add langgraph-evals
 
 Requires Python `>=3.12`.
 
-## Wrapping a Graph or Agent
+## Start Directly From `create_agent`
 
-`wrap_graph` works with any compiled LangGraph graph — including agents created with LangChain v1's `create_agent`:
+Pass any compiled LangGraph graph — including `create_agent(...)` — directly to `expect(...)` and chain prompts, deterministic assertions, and async judge assertions in one awaitable expression:
 
 ```python
 from langchain.agents import create_agent
-from langgraph_evals import wrap_graph
+from langgraph_evals import StructuredLLMJudge, configure, expect
 
-graph = create_agent(
-    model="openai:gpt-4.1-mini",
-    tools=[job_search_tool],
-    system_prompt="You are a helpful career assistant.",
-)
+agent = create_agent(model="google_genai:gemini-4-hydrogen", tools=[job_search_tool])
+configure(judge=StructuredLLMJudge(my_judge_chat_model))
 
-runner = wrap_graph(graph)
-turn = await runner.run_turn([{"role": "user", "content": "suggest python developer jobs"}])
+
+async def test_router_agent() -> None:
+    await (
+        expect(agent, cassette="router.json")
+        .prompt("hello")
+        .assert_text_response()
+        .assert_tool_not_called(["job_search_tool"])
+        .assert_response_time_lt(5)
+        .assert_relevant()
+        .prompt("suggest python developer jobs")
+        .assert_tool_called("job_search_tool")
+        .assert_follow_trajectory(["job_search_tool"])
+    )
 ```
 
-It works identically with custom `StateGraph(...).compile()` graphs.
+`expect(...)` auto-wraps compiled graphs with `wrap_graph`, records to `router.json` and `router.judge.json` on the first run, and replays with zero model or judge calls on every subsequent run.
+
+If you prefer an explicit context manager without creating a wrapper class, use `record(agent, "router.json")`:
+
+```python
+from langgraph_evals import record
+
+
+async def test_router_agent_session() -> None:
+    with record(agent, "router.json") as session:
+        await session.prompt("hello")
+        session.assert_text_response().assert_tool_not_called(["job_search_tool"])
+```
 
 ## Making an Agent Class Recordable
 
-Inherit from `RecordableMixin` on any class that implements `async def run_turn(self, messages, config=None) -> TurnRecord`:
+For reusable agent classes, inherit from `RecordableMixin` on any class implementing `async def run_turn(self, messages, config=None) -> TurnRecord`:
 
 ```python
 from collections.abc import Sequence
@@ -48,9 +68,8 @@ class RouterAgent(RecordableMixin):
 
     def __init__(self) -> None:
         graph = create_agent(
-            model="openai:gpt-4.1-mini",
+            model="google_genai:gemini-4-hydrogen",
             tools=[job_search_tool],
-            system_prompt="You are a helpful career assistant.",
         )
         self._runner = wrap_graph(graph)
 

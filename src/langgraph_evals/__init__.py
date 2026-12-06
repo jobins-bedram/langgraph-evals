@@ -9,6 +9,7 @@ from langgraph_evals.cassette import (
     resolve_cassette_path,
 )
 from langgraph_evals.config import RecordMode, configure, get_record_mode, reset_config
+from langgraph_evals.expect import ExpectChain, expect, record
 from langgraph_evals.judge import Judge, StructuredLLMJudge
 from langgraph_evals.mixin import RecordableMixin
 from langgraph_evals.models import JudgeVerdict, TokenUsage, ToolCallRecord, TurnRecord
@@ -21,6 +22,7 @@ __all__ = [
     "CassetteStore",
     "EvalCallbackHandler",
     "EvalSession",
+    "ExpectChain",
     "GraphRunner",
     "Judge",
     "JudgeCassetteStore",
@@ -35,7 +37,9 @@ __all__ = [
     "compute_judge_key",
     "compute_turn_key",
     "configure",
+    "expect",
     "get_record_mode",
+    "record",
     "reset_config",
     "resolve_cassette_path",
     "wrap_graph",

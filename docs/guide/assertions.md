@@ -1,5 +1,25 @@
 # Sessions & Assertions
 
+## Fluent Chaining with `expect(...)`
+
+`expect(target, cassette=None, ...)` accepts a compiled LangGraph graph (`create_agent(...)` or `StateGraph.compile()`), a `TurnRunner`, or an existing `EvalSession`. Every `.prompt(...)`, deterministic assertion, and judge assertion queues a step and returns `self`; `await` runs the entire chain in order and returns the `EvalSession`:
+
+```python
+from langgraph_evals import expect
+
+session = await (
+    expect(agent, cassette="router.json")
+    .prompt("hello")
+    .assert_text_response()
+    .assert_tool_not_called(["job_search_tool"])
+    .assert_response_time_lt(5)
+    .assert_relevant()
+    .prompt("suggest python developer jobs")
+    .assert_tool_called("job_search_tool")
+    .assert_follow_trajectory(["job_search_tool"])
+)
+```
+
 ## `EvalSession`
 
 `EvalSession` is both a sync (`with`) and async (`async with`) context manager that maintains conversation `history` and recorded `turns`:
