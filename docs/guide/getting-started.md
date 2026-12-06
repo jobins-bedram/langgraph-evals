@@ -10,16 +10,25 @@ uv add langgraph-evals
 
 Requires Python `>=3.12`.
 
-## Wrapping a Graph
+## Wrapping a Graph or Agent
 
-Wrap any compiled LangGraph graph with `wrap_graph` to produce a `GraphRunner` whose `run_turn(messages, config)` method returns a typed `TurnRecord`:
+`wrap_graph` works with any compiled LangGraph graph — including agents created with LangChain v1's `create_agent`:
 
 ```python
+from langchain.agents import create_agent
 from langgraph_evals import wrap_graph
 
-runner = wrap_graph(compiled_graph)
+graph = create_agent(
+    model="openai:gpt-4.1-mini",
+    tools=[job_search_tool],
+    system_prompt="You are a helpful career assistant.",
+)
+
+runner = wrap_graph(graph)
 turn = await runner.run_turn([{"role": "user", "content": "suggest python developer jobs"}])
 ```
+
+It works identically with custom `StateGraph(...).compile()` graphs.
 
 ## Making an Agent Class Recordable
 
@@ -29,6 +38,7 @@ Inherit from `RecordableMixin` on any class that implements `async def run_turn(
 from collections.abc import Sequence
 from typing import Any
 
+from langchain.agents import create_agent
 from langchain_core.messages import BaseMessage
 from langgraph_evals import RecordableMixin, StructuredLLMJudge, TurnRecord, wrap_graph
 
@@ -37,7 +47,12 @@ class RouterAgent(RecordableMixin):
     default_judge = StructuredLLMJudge(my_judge_chat_model)
 
     def __init__(self) -> None:
-        self._runner = wrap_graph(build_compiled_graph())
+        graph = create_agent(
+            model="openai:gpt-4.1-mini",
+            tools=[job_search_tool],
+            system_prompt="You are a helpful career assistant.",
+        )
+        self._runner = wrap_graph(graph)
 
     async def run_turn(
         self,
