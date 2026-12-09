@@ -141,6 +141,31 @@ No default LLM is baked in. Provide any `Judge` implementation (or `StructuredLL
 - `default_judge` on a `RecordableMixin` subclass
 - `configure(judge=...)`
 
+## Decision Agents
+
+Any object with `questions()`, `state(subject)` and `async classify(subject)`, whose outcome has `as_dict()` and `probabilities()`, is a decision agent. Pass it straight to `expect()` or `record()` and evaluate it with `classify(subject)` instead of `prompt(text)`:
+
+```python
+await (
+    expect(RouterAgent(), "router_decision.json")
+    .classify(RouterTurn.of(conversation))
+    .assert_only_yes("weather")
+    .assert_probability("weather", above=0.8)
+    .assert_response_time_lt(10)
+)
+```
+
+- `assert_decisions(**expected)` checks the named answers only.
+- `assert_only_yes(*keys)` checks that exactly these yes/no answers are yes; `assert_only_yes()` means every answer is no.
+- `assert_decision(key, value_or_predicate)` checks one answer.
+- `assert_probability(key, above=..., below=...)` checks the model's confidence.
+
+The cassette key is the agent's `state(subject)` plus a hash of its questions, so changing a question's wording records again instead of replaying a stale answer.
+
+`DecisionJudgeAgent(agent, judge_id=..., key="passed")` turns a decision agent into a `Judge`: it classifies a `JudgeRequest(kind, prompt, response_text, expectation)` and passes when the `key` answer is yes.
+
+An `async def turn(messages, config)` function is also a target, so a whole application turn can be recorded without a runner class.
+
 ## Faking Responses
 
 `RecordableMixin.fake(responses, *, messages=None)` replays `str`, `AIMessage`, or `TurnRecord` items in order without calling a model, raising `RuntimeError` if prompted past the end:

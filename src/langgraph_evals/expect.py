@@ -7,24 +7,29 @@ from langchain_core.messages import BaseMessage
 
 from langgraph_evals.cassette import CassetteStore, JudgeCassetteStore, detect_caller_context
 from langgraph_evals.config import RecordMode
+from langgraph_evals.decision import DecisionAgent, DecisionRunner
 from langgraph_evals.judge import Judge
 from langgraph_evals.models import TokenUsage, ToolCallRecord
-from langgraph_evals.runner import wrap_graph
+from langgraph_evals.runner import wrap_callable, wrap_graph
 from langgraph_evals.session import EvalSession, TrajectoryMode, TurnRunner
 
 _Step = Callable[[EvalSession], Awaitable[Any] | Any]
 
 
-def _to_runner(target: Any) -> TurnRunner:
+def _to_runner(target: Any) -> TurnRunner | DecisionRunner:
     if isinstance(target, TurnRunner):
         return target
     if isinstance(target, type) and issubclass(target, TurnRunner):
         return target()
     if hasattr(target, "astream_events"):
         return wrap_graph(target)
+    if isinstance(target, DecisionAgent):
+        return DecisionRunner(target)
+    if inspect.iscoroutinefunction(target):
+        return wrap_callable(target)
     raise TypeError(
-        "Expected an EvalSession, TurnRunner, or compiled LangGraph graph "
-        f"(with astream_events), got {type(target).__name__}"
+        "Expected an EvalSession, TurnRunner, compiled LangGraph graph (with astream_events), "
+        f"decision agent (questions, state, classify) or async turn function, got {type(target).__name__}"
     )
 
 
@@ -88,6 +93,21 @@ class ExpectChain:
         config: dict[str, Any] | None = None,
     ) -> Self:
         return self._enqueue(lambda s: s.prompt(text, attachments=attachments, config=config))
+
+    def classify(self, subject: Any) -> Self:
+        return self._enqueue(lambda s: s.classify(subject))
+
+    def assert_decisions(self, **expected: Any) -> Self:
+        return self._enqueue(lambda s: s.assert_decisions(**expected))
+
+    def assert_decision(self, key: str, expected: Any) -> Self:
+        return self._enqueue(lambda s: s.assert_decision(key, expected))
+
+    def assert_only_yes(self, *keys: str) -> Self:
+        return self._enqueue(lambda s: s.assert_only_yes(*keys))
+
+    def assert_probability(self, key: str, *, above: float | None = None, below: float | None = None) -> Self:
+        return self._enqueue(lambda s: s.assert_probability(key, above=above, below=below))
 
     def reset(self) -> Self:
         return self._enqueue(lambda s: s.reset())
