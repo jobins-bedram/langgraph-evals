@@ -1,3 +1,4 @@
+from collections.abc import Callable
 from typing import Any, Protocol, runtime_checkable
 
 from langchain_core.language_models.chat_models import BaseChatModel
@@ -37,13 +38,23 @@ def _infer_model_id(model: BaseChatModel) -> str:
 
 
 class StructuredLLMJudge:
-    def __init__(self, model: BaseChatModel, *, judge_id: str | None = None) -> None:
+    def __init__(
+        self,
+        model: BaseChatModel | Callable[[], BaseChatModel],
+        *,
+        judge_id: str | None = None,
+    ) -> None:
         self._model = model
-        self._judge_id = judge_id or _infer_model_id(model)
+        self._judge_id = judge_id or (_infer_model_id(model) if isinstance(model, BaseChatModel) else "structured-llm")
 
     @property
     def judge_id(self) -> str:
         return self._judge_id
+
+    def _resolve_model(self) -> BaseChatModel:
+        if callable(self._model) and not isinstance(self._model, BaseChatModel):
+            return self._model()
+        return self._model
 
     async def evaluate(
         self,
@@ -53,7 +64,7 @@ class StructuredLLMJudge:
         response_text: str,
         expectation: str,
     ) -> JudgeVerdict:
-        structured = self._model.with_structured_output(_StructuredJudgeOutput)
+        structured = self._resolve_model().with_structured_output(_StructuredJudgeOutput)
         messages = [
             SystemMessage(
                 content=(
@@ -84,3 +95,43 @@ class StructuredLLMJudge:
             reason=parsed.reason,
             judge_id=self._judge_id,
         )
+
+
+class FallbackJudge:
+    def __init__(
+        self,
+        primary: Judge,
+        fallback: Judge,
+        *,
+        catch: tuple[type[BaseException], ...] = (Exception,),
+    ) -> None:
+        self._primary = primary
+        self._fallback = fallback
+        self._catch = catch
+
+    @property
+    def judge_id(self) -> str:
+        return self._primary.judge_id
+
+    async def evaluate(
+        self,
+        *,
+        kind: str,
+        prompt: str,
+        response_text: str,
+        expectation: str,
+    ) -> JudgeVerdict:
+        try:
+            return await self._primary.evaluate(
+                kind=kind,
+                prompt=prompt,
+                response_text=response_text,
+                expectation=expectation,
+            )
+        except self._catch:
+            return await self._fallback.evaluate(
+                kind=kind,
+                prompt=prompt,
+                response_text=response_text,
+                expectation=expectation,
+            )

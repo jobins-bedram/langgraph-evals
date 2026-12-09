@@ -14,6 +14,7 @@ from langgraph_evals.models import (
     extract_text_content,
     serialize_message,
 )
+from langgraph_evals.runner import CallableRunner
 from langgraph_evals.session import EvalSession, TurnRunner
 
 FakeResponse = str | AIMessage | TurnRecord
@@ -99,13 +100,27 @@ _SESSION_KWARGS = frozenset(
 
 class RecordableMixin:
     default_judge: Judge | None = None
+    strip_configurable: tuple[str, ...] = ()
+    base_config: dict[str, Any] | None = None
+
+    async def invoke_turn(
+        self,
+        messages: list[BaseMessage],
+        config: dict[str, Any],
+    ) -> Any:
+        raise NotImplementedError
 
     async def run_turn(
         self,
         messages: Sequence[BaseMessage | dict[str, Any]],
         config: dict[str, Any] | None = None,
     ) -> TurnRecord:
-        raise NotImplementedError
+        runner = CallableRunner(
+            self.invoke_turn,
+            base_config=self.base_config,
+            strip_configurable=self.strip_configurable,
+        )
+        return await runner.run_turn(messages, config)
 
     @classmethod
     def record(

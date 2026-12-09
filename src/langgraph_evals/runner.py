@@ -1,11 +1,12 @@
 import time
-from collections.abc import Callable, Sequence
+from collections.abc import Awaitable, Callable, Sequence
 from typing import Any
 
 from langchain_core.messages import AIMessage, BaseMessage
 
 from langgraph_evals.callbacks import EvalCallbackHandler
 from langgraph_evals.models import (
+    ToolCallRecord,
     TurnRecord,
     deserialize_message,
     extract_text_content,
@@ -14,6 +15,9 @@ from langgraph_evals.models import (
 
 InputBuilder = Callable[[list[BaseMessage]], Any]
 OutputExtractor = Callable[[Any], str]
+TurnCallable = Callable[[list[BaseMessage], dict[str, Any]], Awaitable[Any]]
+InterruptExtractor = Callable[[Any], dict[str, Any] | None]
+ToolCallsExtractor = Callable[[Any], list[ToolCallRecord]]
 
 
 def _default_input_builder(messages: list[BaseMessage]) -> dict[str, Any]:
@@ -220,4 +224,153 @@ def wrap_graph(
         compiled_graph,
         input_builder=input_builder,
         output_extractor=output_extractor,
+    )
+
+
+def build_turn_config(
+    base_config: dict[str, Any] | None,
+    call_config: dict[str, Any] | None,
+    handler: EvalCallbackHandler,
+    *,
+    strip_configurable: Sequence[str] = (),
+) -> dict[str, Any]:
+    merged: dict[str, Any] = {**(base_config or {}), **(call_config or {})}
+    configurable = dict((base_config or {}).get("configurable") or {})
+    if call_config and isinstance(call_config.get("configurable"), dict):
+        configurable.update(call_config["configurable"])
+    for key in strip_configurable:
+        configurable.pop(key, None)
+    if configurable or "configurable" in merged:
+        merged["configurable"] = configurable
+    return _merge_callbacks(merged, handler)
+
+
+def _default_callable_response(result: Any) -> str:
+    if isinstance(result, str):
+        return result
+    if isinstance(result, BaseMessage):
+        return extract_text_content(result.content)
+    response = getattr(result, "response", None)
+    if isinstance(response, str):
+        return response
+    if isinstance(result, dict):
+        for key in ("response", "content", "text"):
+            if isinstance(result.get(key), str):
+                return result[key]
+    return ""
+
+
+def _default_callable_interrupt(result: Any) -> dict[str, Any] | None:
+    if isinstance(result, dict):
+        return _extract_interrupt(result)
+    interrupt = getattr(result, "interrupt", None)
+    if interrupt is None:
+        return None
+    return _serialize_interrupt_item(interrupt)
+
+
+def _default_callable_tool_calls(result: Any) -> list[ToolCallRecord]:
+    events = getattr(result, "events", None)
+    if not isinstance(events, list):
+        return []
+    records: list[ToolCallRecord] = []
+    for event in events:
+        tool_name = getattr(event, "tool", None)
+        if not isinstance(tool_name, str) or not tool_name:
+            continue
+        raw_input = getattr(event, "input", None)
+        records.append(
+            ToolCallRecord(
+                name=tool_name,
+                args=dict(raw_input) if isinstance(raw_input, dict) else {},
+                output=getattr(event, "output", None),
+            )
+        )
+    return records
+
+
+class CallableRunner:
+    def __init__(
+        self,
+        fn: TurnCallable,
+        *,
+        base_config: dict[str, Any] | None = None,
+        strip_configurable: Sequence[str] = (),
+        output_extractor: OutputExtractor | None = None,
+        interrupt_extractor: InterruptExtractor | None = None,
+        tool_calls_extractor: ToolCallsExtractor | None = None,
+    ) -> None:
+        self._fn = fn
+        self._base_config = dict(base_config) if base_config is not None else None
+        self._strip_configurable = tuple(strip_configurable)
+        self._output_extractor = output_extractor
+        self._interrupt_extractor = interrupt_extractor
+        self._tool_calls_extractor = tool_calls_extractor
+
+    async def run_turn(
+        self,
+        messages: Sequence[BaseMessage | dict[str, Any]],
+        config: dict[str, Any] | None = None,
+    ) -> TurnRecord:
+        lc_messages = [deserialize_message(m) for m in messages]
+        handler = EvalCallbackHandler()
+        effective_config = build_turn_config(
+            self._base_config,
+            config,
+            handler,
+            strip_configurable=self._strip_configurable,
+        )
+
+        started_at = time.monotonic()
+        result = await self._fn(lc_messages, effective_config)
+        response_time_s = time.monotonic() - started_at
+
+        if isinstance(result, TurnRecord):
+            return result
+
+        response_text = (
+            self._output_extractor(result) if self._output_extractor is not None else _default_callable_response(result)
+        )
+        interrupt = (
+            self._interrupt_extractor(result)
+            if self._interrupt_extractor is not None
+            else _default_callable_interrupt(result)
+        )
+        if handler.tool_calls:
+            tool_calls = list(handler.tool_calls)
+        elif self._tool_calls_extractor is not None:
+            tool_calls = list(self._tool_calls_extractor(result))
+        else:
+            tool_calls = _default_callable_tool_calls(result)
+
+        serialized_in = [serialize_message(m) for m in messages]
+        output_messages = [*serialized_in, {"role": "assistant", "content": response_text}]
+
+        return TurnRecord(
+            prompt=_extract_prompt(messages),
+            response_text=response_text,
+            messages=output_messages,
+            tool_calls=tool_calls,
+            usage=handler.usage,
+            response_time_s=response_time_s,
+            interrupt=interrupt,
+        )
+
+
+def wrap_callable(
+    fn: TurnCallable,
+    *,
+    base_config: dict[str, Any] | None = None,
+    strip_configurable: Sequence[str] = (),
+    output_extractor: OutputExtractor | None = None,
+    interrupt_extractor: InterruptExtractor | None = None,
+    tool_calls_extractor: ToolCallsExtractor | None = None,
+) -> CallableRunner:
+    return CallableRunner(
+        fn,
+        base_config=base_config,
+        strip_configurable=strip_configurable,
+        output_extractor=output_extractor,
+        interrupt_extractor=interrupt_extractor,
+        tool_calls_extractor=tool_calls_extractor,
     )
