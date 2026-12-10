@@ -162,8 +162,6 @@ await (
 
 The cassette key is the agent's `state()` plus a hash of its questions, so changing a question's wording records again instead of replaying a stale answer.
 
-`DecisionJudgeAgent(JudgeAgent, judge_id=..., key="passed")` turns a decision agent into a `Judge`: it builds the agent from a `JudgeRequest(kind, prompt, response_text, expectation)`, classifies it and passes when the `key` answer is yes.
-
 An `async def turn(messages, config)` function is also a target, so a whole application turn can be recorded without a runner class.
 
 ## Faking Responses

@@ -1,15 +1,13 @@
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, ClassVar
+from typing import Any
 
 import pytest
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage
 
 from langgraph_evals import (
     CassetteMissError,
-    DecisionJudgeAgent,
-    JudgeRequest,
     RecordMode,
     configure,
     expect,
@@ -57,27 +55,9 @@ class _Router:
         )
 
 
-class _Judge:
-    requests: ClassVar[list[JudgeRequest]] = []
-
-    def __init__(self, request: JudgeRequest) -> None:
-        self.request = request
-
-    def questions(self) -> Mapping[str, Any]:
-        return {"passed": _YesNo("Does the response meet the expectation?")}
-
-    def state(self) -> Any:
-        return {"expectation": self.request.expectation, "response": self.request.response_text}
-
-    async def classify(self) -> _Outcome:
-        _Judge.requests.append(self.request)
-        return _Outcome({"passed": True}, {"passed": 0.88})
-
-
 @pytest.fixture(autouse=True)
 def _clean() -> None:
     reset_config()
-    _Judge.requests.clear()
 
 
 async def test_classifies_a_decision_agent_and_asserts_its_answers(tmp_path: Path) -> None:
@@ -136,17 +116,6 @@ async def test_a_decision_agent_cannot_be_prompted_with_text(tmp_path: Path) -> 
 
     with pytest.raises(TypeError, match="classify"):
         await record(_Router("find jobs"), "router.json").prompt("find jobs")
-
-
-async def test_decision_judge_builds_the_agent_per_request_and_reports_its_probability() -> None:
-    judge = DecisionJudgeAgent(_Judge, judge_id="decision:test")
-
-    verdict = await judge.evaluate(kind="satisfy", prompt="hi", response_text="Hello!", expectation="Greets back.")
-
-    assert verdict.passed is True
-    assert verdict.score == pytest.approx(0.88)
-    assert verdict.judge_id == "decision:test"
-    assert _Judge.requests == [JudgeRequest("satisfy", "hi", "Hello!", "Greets back.")]
 
 
 async def test_an_async_turn_function_is_a_target(tmp_path: Path) -> None:

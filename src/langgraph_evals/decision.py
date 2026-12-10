@@ -1,11 +1,10 @@
 import hashlib
 import json
 import time
-from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from collections.abc import Mapping
 from typing import Any, Protocol, runtime_checkable
 
-from langgraph_evals.models import JudgeVerdict, TurnRecord
+from langgraph_evals.models import TurnRecord
 
 
 @runtime_checkable
@@ -64,31 +63,3 @@ class DecisionRunner:
             response_time_s=response_time_s,
             raw={"decisions": decisions, "probabilities": probabilities},
         )
-
-
-@dataclass(frozen=True)
-class JudgeRequest:
-    kind: str
-    prompt: str
-    response_text: str
-    expectation: str
-
-
-class DecisionJudgeAgent:
-    def __init__(
-        self, agent: Callable[[JudgeRequest], DecisionAgent], *, judge_id: str | None = None, key: str = "passed"
-    ) -> None:
-        self._agent = agent
-        self._key = key
-        self._judge_id = judge_id or f"decision:{getattr(agent, '__name__', type(agent).__name__)}"
-
-    @property
-    def judge_id(self) -> str:
-        return self._judge_id
-
-    async def evaluate(self, *, kind: str, prompt: str, response_text: str, expectation: str) -> JudgeVerdict:
-        outcome = await self._agent(JudgeRequest(kind, prompt, response_text, expectation)).classify()
-        passed = outcome.as_dict()[self._key]
-        score = outcome.probabilities().get(self._key)
-        reason = f"decision probability={score:.3f}" if score is not None else f"decision={passed}"
-        return JudgeVerdict(passed=bool(passed), score=score, reason=reason, judge_id=self._judge_id)
