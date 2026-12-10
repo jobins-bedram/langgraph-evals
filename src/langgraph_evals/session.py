@@ -15,6 +15,7 @@ from langgraph_evals.cassette import (
     resolve_cassette_path,
 )
 from langgraph_evals.config import RecordMode, get_default_judge, get_record_mode
+from langgraph_evals.decision import DecisionRunner, state_key
 from langgraph_evals.judge import Judge
 from langgraph_evals.models import JudgeVerdict, TokenUsage, ToolCallRecord, TurnRecord, serialize_message
 
@@ -38,7 +39,7 @@ def _is_subsequence(expected: list[str], actual: list[str]) -> bool:
 class EvalSession:
     def __init__(
         self,
-        runner: TurnRunner,
+        runner: TurnRunner | DecisionRunner,
         *,
         cassette: str | Path | None = None,
         cassette_store: CassetteStore | None = None,
@@ -144,6 +145,8 @@ class EvalSession:
         attachments: list[Any] | None = None,
         config: dict[str, Any] | None = None,
     ) -> TurnRecord:
+        if isinstance(self._runner, DecisionRunner):
+            raise TypeError("A decision agent is evaluated with classify(), not prompt(text).")
         history_snapshot = [dict(m) for m in self.history]
         turn_messages: list[dict[str, Any]] = [*history_snapshot, {"role": "user", "content": text}]
 
@@ -179,6 +182,83 @@ class EvalSession:
         else:
             self.history = [*turn_messages, {"role": "assistant", "content": turn.response_text}]
         return turn
+
+    async def classify(self) -> TurnRecord:
+        if not isinstance(self._runner, DecisionRunner):
+            raise TypeError("classify() needs a decision agent; use prompt(text) for a graph or callable.")
+        runner = self._runner
+        prompt = state_key(runner.agent)
+
+        turn: TurnRecord | None = None
+        cache_key: str | None = None
+        if self._cassette_store is not None:
+            cache_key = compute_turn_key(
+                history=[],
+                prompt=prompt,
+                fingerprint=f"{self._fingerprint}:{runner.fingerprint}",
+            )
+            if self._record_mode in (RecordMode.ONCE, RecordMode.NONE):
+                turn = self._cassette_store.get(cache_key)
+                if turn is None and self._record_mode == RecordMode.NONE:
+                    raise CassetteMissError(self._cassette_store.path, prompt, cache_key)
+
+        if turn is None:
+            turn = await runner.run_decision()
+            if self._cassette_store is not None and cache_key is not None:
+                self._cassette_store.set(cache_key, turn)
+
+        self.turns.append(turn)
+        return turn
+
+    def decisions(self) -> dict[str, Any]:
+        raw = self._require_last_turn().raw or {}
+        if "decisions" not in raw:
+            raise AssertionError("The last turn holds no decisions; classify() a decision agent first.")
+        return dict(raw["decisions"])
+
+    def probabilities(self) -> dict[str, float]:
+        raw = self._require_last_turn().raw or {}
+        return dict(raw.get("probabilities") or {})
+
+    def assert_decisions(self, **expected: Any) -> Self:
+        actual = self.decisions()
+        mismatched = {key: actual.get(key) for key, value in expected.items() if actual.get(key) != value}
+        if mismatched:
+            raise AssertionError(f"Expected decisions {expected}, got {mismatched} for those keys. All: {actual}")
+        return self
+
+    def assert_decision(self, key: str, expected: Any) -> Self:
+        actual = self.decisions()
+        if key not in actual:
+            raise AssertionError(f"No decision {key!r}. Decisions: {actual}")
+        value = actual[key]
+        if callable(expected):
+            if not expected(value):
+                raise AssertionError(f"Decision {key!r}={value!r} did not satisfy the predicate.")
+        elif value != expected:
+            raise AssertionError(f"Expected decision {key!r}={expected!r}, got {value!r}.")
+        return self
+
+    def assert_only_yes(self, *keys: str) -> Self:
+        actual = self.decisions()
+        unknown = [key for key in keys if key not in actual]
+        if unknown:
+            raise AssertionError(f"No decisions named {unknown}. Decisions: {actual}")
+        yes = sorted(key for key, value in actual.items() if value is True)
+        if yes != sorted(keys):
+            raise AssertionError(f"Expected only {sorted(keys)} answered yes, got {yes}.")
+        return self
+
+    def assert_probability(self, key: str, *, above: float | None = None, below: float | None = None) -> Self:
+        probabilities = self.probabilities()
+        if key not in probabilities:
+            raise AssertionError(f"No probability for {key!r}. Probabilities: {probabilities}")
+        value = probabilities[key]
+        if above is not None and not value > above:
+            raise AssertionError(f"Expected probability of {key!r} above {above}, got {value:.3f}.")
+        if below is not None and not value < below:
+            raise AssertionError(f"Expected probability of {key!r} below {below}, got {value:.3f}.")
+        return self
 
     def reset(self) -> Self:
         self.turns.clear()

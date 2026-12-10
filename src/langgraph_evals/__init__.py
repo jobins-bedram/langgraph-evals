@@ -9,6 +9,7 @@ from langgraph_evals.cassette import (
     resolve_cassette_path,
 )
 from langgraph_evals.config import RecordMode, configure, get_record_mode, reset_config
+from langgraph_evals.decision import DecisionAgent, DecisionOutcome, DecisionRunner
 from langgraph_evals.expect import ExpectChain, expect, record
 from langgraph_evals.judge import FallbackJudge, Judge, StructuredLLMJudge
 from langgraph_evals.mixin import RecordableMixin
@@ -17,6 +18,9 @@ from langgraph_evals.runner import CallableRunner, GraphRunner, build_turn_confi
 from langgraph_evals.session import EvalSession, TurnRunner
 
 __all__ = [
+    "DecisionRunner",
+    "DecisionOutcome",
+    "DecisionAgent",
     "CASSETTE_SCHEMA_VERSION",
     "CallableRunner",
     "CassetteMissError",

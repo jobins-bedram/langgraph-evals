@@ -81,8 +81,8 @@ async def test_router_agent() -> None:
 ### Path Resolution
 
 1. **Absolute path**: used as-is.
-2. **Relative path**: resolved against configured `cache_dir` (via `configure(cache_dir=...)` or `EVAL_CACHE_DIR`), otherwise relative to the calling test file's directory.
-3. **Omitted (`None`)**: `<base_dir>/cassettes/<test_qualname>.json`.
+2. **Relative path**: resolved against configured `cache_dir` (via `configure(cache_dir=...)` or `EVAL_CACHE_DIR`), otherwise in a folder named after the calling test file, next to it: `tests/test_router.py` records `"router.json"` at `tests/test_router/router.json`.
+3. **Omitted (`None`)**: `<cache_dir>/cassettes/<test_qualname>.json` if configured, otherwise `<test_file_dir>/<test_file_stem>/<test_qualname>.json`.
 
 ### Record Modes
 
@@ -140,6 +140,29 @@ No default LLM is baked in. Provide any `Judge` implementation (or `StructuredLL
 - `judge=` on `EvalSession(...)` or `cls.record(...)`
 - `default_judge` on a `RecordableMixin` subclass
 - `configure(judge=...)`
+
+## Decision Agents
+
+Any object with `questions()`, `state()` and `async classify()`, whose outcome has `as_dict()` and `probabilities()`, is a decision agent. It receives what it decides about in its constructor. Pass it straight to `expect()` or `record()` and evaluate it with `classify()` instead of `prompt(text)`:
+
+```python
+await (
+    expect(RouterAgent(state), "router_decision.json")
+    .classify()
+    .assert_only_yes("weather")
+    .assert_probability("weather", above=0.8)
+    .assert_response_time_lt(10)
+)
+```
+
+- `assert_decisions(**expected)` checks the named answers only.
+- `assert_only_yes(*keys)` checks that exactly these yes/no answers are yes; `assert_only_yes()` means every answer is no.
+- `assert_decision(key, value_or_predicate)` checks one answer.
+- `assert_probability(key, above=..., below=...)` checks the model's confidence.
+
+The cassette key is the agent's `state()` plus a hash of its questions, so changing a question's wording records again instead of replaying a stale answer.
+
+An `async def turn(messages, config)` function is also a target, so a whole application turn can be recorded without a runner class.
 
 ## Faking Responses
 

@@ -85,8 +85,8 @@ cached_verdict = judge_store.get(judge_key)
 | `cassette` argument | Resolved path |
 | --- | --- |
 | Absolute path (`/abs/router.json`) | Used as-is |
-| Relative path (`"router.json"`) | `<cache_dir>/router.json` if configured, else `<calling_test_file_dir>/router.json` |
-| Omitted (`None`) | `<base_dir>/cassettes/<test_qualname>.json` |
+| Relative path (`"router.json"`) | `<cache_dir>/router.json` if configured, else `<test_file_dir>/<test_file_stem>/router.json` |
+| Omitted (`None`) | `<cache_dir>/cassettes/<test_qualname>.json` if configured, else `<test_file_dir>/<test_file_stem>/<test_qualname>.json` |
 
 Configure a shared cache directory programmatically or via environment variable:
 
