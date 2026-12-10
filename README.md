@@ -81,8 +81,8 @@ async def test_router_agent() -> None:
 ### Path Resolution
 
 1. **Absolute path**: used as-is.
-2. **Relative path**: resolved against configured `cache_dir` (via `configure(cache_dir=...)` or `EVAL_CACHE_DIR`), otherwise relative to the calling test file's directory.
-3. **Omitted (`None`)**: `<base_dir>/cassettes/<test_qualname>.json`.
+2. **Relative path**: resolved against configured `cache_dir` (via `configure(cache_dir=...)` or `EVAL_CACHE_DIR`), otherwise in a folder named after the calling test file, next to it: `tests/test_router.py` records `"router.json"` at `tests/test_router/router.json`.
+3. **Omitted (`None`)**: `<cache_dir>/cassettes/<test_qualname>.json` if configured, otherwise `<test_file_dir>/<test_file_stem>/<test_qualname>.json`.
 
 ### Record Modes
 

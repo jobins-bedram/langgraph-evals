@@ -96,18 +96,22 @@ def resolve_cassette_path(
         detected_file, _ = detect_caller_context()
         base_file = caller_file or detected_file
         if base_file is not None:
-            return base_file.resolve().parent / candidate
+            return _beside(base_file) / candidate
         return Path.cwd() / candidate
 
     detected_file, detected_qualname = detect_caller_context()
     base_file = caller_file or detected_file
     qualname = _sanitize_filename(test_qualname or detected_qualname or "session")
-    base_dir = (
-        configured_cache_dir
-        if configured_cache_dir is not None
-        else (base_file.resolve().parent if base_file is not None else Path.cwd())
-    )
-    return base_dir / "cassettes" / f"{qualname}.json"
+    if configured_cache_dir is not None:
+        return configured_cache_dir / "cassettes" / f"{qualname}.json"
+    if base_file is not None:
+        return _beside(base_file) / f"{qualname}.json"
+    return Path.cwd() / "cassettes" / f"{qualname}.json"
+
+
+def _beside(test_file: Path) -> Path:
+    resolved = test_file.resolve()
+    return resolved.parent / resolved.stem
 
 
 def compute_turn_key(

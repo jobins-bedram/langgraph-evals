@@ -50,7 +50,7 @@ def test_path_resolution_rules(tmp_path: Path) -> None:
     assert resolve_cassette_path(abs_path) == abs_path
 
     caller = tmp_path / "tests" / "test_foo.py"
-    assert resolve_cassette_path("router.json", caller_file=caller) == tmp_path / "tests" / "router.json"
+    assert resolve_cassette_path("router.json", caller_file=caller) == tmp_path / "tests" / "test_foo" / "router.json"
 
     configure(cache_dir=tmp_path / "cache")
     assert resolve_cassette_path("router.json", caller_file=caller) == tmp_path / "cache" / "router.json"
@@ -62,7 +62,7 @@ def test_path_resolution_rules(tmp_path: Path) -> None:
     reset_config()
     assert (
         resolve_cassette_path(None, caller_file=caller, test_qualname="TestSuite.test_case")
-        == tmp_path / "tests" / "cassettes" / "TestSuite.test_case.json"
+        == tmp_path / "tests" / "test_foo" / "TestSuite.test_case.json"
     )
 
 
