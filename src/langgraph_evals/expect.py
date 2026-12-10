@@ -94,8 +94,8 @@ class ExpectChain:
     ) -> Self:
         return self._enqueue(lambda s: s.prompt(text, attachments=attachments, config=config))
 
-    def classify(self, subject: Any) -> Self:
-        return self._enqueue(lambda s: s.classify(subject))
+    def classify(self) -> Self:
+        return self._enqueue(lambda s: s.classify())
 
     def assert_decisions(self, **expected: Any) -> Self:
         return self._enqueue(lambda s: s.assert_decisions(**expected))

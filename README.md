@@ -143,12 +143,12 @@ No default LLM is baked in. Provide any `Judge` implementation (or `StructuredLL
 
 ## Decision Agents
 
-Any object with `questions()`, `state(subject)` and `async classify(subject)`, whose outcome has `as_dict()` and `probabilities()`, is a decision agent. Pass it straight to `expect()` or `record()` and evaluate it with `classify(subject)` instead of `prompt(text)`:
+Any object with `questions()`, `state()` and `async classify()`, whose outcome has `as_dict()` and `probabilities()`, is a decision agent. It receives what it decides about in its constructor. Pass it straight to `expect()` or `record()` and evaluate it with `classify()` instead of `prompt(text)`:
 
 ```python
 await (
-    expect(RouterAgent(), "router_decision.json")
-    .classify(RouterTurn.of(conversation))
+    expect(RouterAgent(state), "router_decision.json")
+    .classify()
     .assert_only_yes("weather")
     .assert_probability("weather", above=0.8)
     .assert_response_time_lt(10)
@@ -160,9 +160,9 @@ await (
 - `assert_decision(key, value_or_predicate)` checks one answer.
 - `assert_probability(key, above=..., below=...)` checks the model's confidence.
 
-The cassette key is the agent's `state(subject)` plus a hash of its questions, so changing a question's wording records again instead of replaying a stale answer.
+The cassette key is the agent's `state()` plus a hash of its questions, so changing a question's wording records again instead of replaying a stale answer.
 
-`DecisionJudgeAgent(agent, judge_id=..., key="passed")` turns a decision agent into a `Judge`: it classifies a `JudgeRequest(kind, prompt, response_text, expectation)` and passes when the `key` answer is yes.
+`DecisionJudgeAgent(JudgeAgent, judge_id=..., key="passed")` turns a decision agent into a `Judge`: it builds the agent from a `JudgeRequest(kind, prompt, response_text, expectation)`, classifies it and passes when the `key` answer is yes.
 
 An `async def turn(messages, config)` function is also a target, so a whole application turn can be recorded without a runner class.
 

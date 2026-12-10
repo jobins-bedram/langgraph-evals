@@ -1,7 +1,7 @@
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, ClassVar
 
 import pytest
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage
@@ -23,11 +23,6 @@ class _YesNo:
     question: str
 
 
-@dataclass(frozen=True)
-class _Turn:
-    message: str
-
-
 class _Outcome:
     def __init__(self, values: dict[str, Any], probabilities: dict[str, float]) -> None:
         self._values = values
@@ -41,20 +36,21 @@ class _Outcome:
 
 
 class _Router:
-    def __init__(self, wording: str = "Does the user want jobs?") -> None:
+    def __init__(self, message: str, wording: str = "Does the user want jobs?") -> None:
+        self.message = message
         self.wording = wording
         self.calls = 0
 
     def questions(self) -> Mapping[str, Any]:
         return {"job_search": _YesNo(self.wording), "weather": _YesNo("Is it about the weather?")}
 
-    def state(self, subject: _Turn) -> Any:
-        return {"message": subject.message}
+    def state(self) -> Any:
+        return {"message": self.message}
 
-    async def classify(self, subject: _Turn) -> _Outcome:
+    async def classify(self) -> _Outcome:
         self.calls += 1
-        jobs = "job" in subject.message
-        weather = "weather" in subject.message
+        jobs = "job" in self.message
+        weather = "weather" in self.message
         return _Outcome(
             {"job_search": jobs, "weather": weather},
             {"job_search": 0.9 if jobs else 0.1, "weather": 0.95 if weather else 0.05},
@@ -62,73 +58,70 @@ class _Router:
 
 
 class _Judge:
-    def __init__(self) -> None:
-        self.requests: list[JudgeRequest] = []
+    requests: ClassVar[list[JudgeRequest]] = []
+
+    def __init__(self, request: JudgeRequest) -> None:
+        self.request = request
 
     def questions(self) -> Mapping[str, Any]:
         return {"passed": _YesNo("Does the response meet the expectation?")}
 
-    def state(self, subject: JudgeRequest) -> Any:
-        return {"expectation": subject.expectation, "response": subject.response_text}
+    def state(self) -> Any:
+        return {"expectation": self.request.expectation, "response": self.request.response_text}
 
-    async def classify(self, subject: JudgeRequest) -> _Outcome:
-        self.requests.append(subject)
+    async def classify(self) -> _Outcome:
+        _Judge.requests.append(self.request)
         return _Outcome({"passed": True}, {"passed": 0.88})
 
 
 @pytest.fixture(autouse=True)
 def _clean() -> None:
     reset_config()
+    _Judge.requests.clear()
 
 
 async def test_classifies_a_decision_agent_and_asserts_its_answers(tmp_path: Path) -> None:
     configure(cache_dir=tmp_path)
-    router = _Router()
+    router = _Router("find python jobs")
 
     session = await (
         expect(router, "router.json")
-        .classify(_Turn("find python jobs"))
+        .classify()
         .assert_only_yes("job_search")
         .assert_decisions(job_search=True, weather=False)
         .assert_decision("weather", lambda value: value is False)
         .assert_probability("job_search", above=0.8)
         .assert_probability("weather", below=0.2)
-        .classify(_Turn("hello"))
-        .assert_only_yes()
     )
 
-    assert router.calls == 2
-    assert session.decisions() == {"job_search": False, "weather": False}
+    assert router.calls == 1
+    assert session.decisions() == {"job_search": True, "weather": False}
 
 
 async def test_a_recorded_decision_replays_without_calling_the_agent(tmp_path: Path) -> None:
     configure(cache_dir=tmp_path)
-    await expect(_Router(), "router.json").classify(_Turn("weather in Tokyo?")).assert_only_yes("weather")
+    await expect(_Router("weather in Tokyo?"), "router.json").classify().assert_only_yes("weather")
 
-    replaying = _Router()
-    await (
-        expect(replaying, "router.json", record_mode=RecordMode.NONE)
-        .classify(_Turn("weather in Tokyo?"))
-        .assert_only_yes("weather")
-    )
+    replaying = _Router("weather in Tokyo?")
+    await expect(replaying, "router.json", record_mode=RecordMode.NONE).classify().assert_only_yes("weather")
 
     assert replaying.calls == 0
 
 
 async def test_changed_question_wording_misses_the_cassette(tmp_path: Path) -> None:
     configure(cache_dir=tmp_path)
-    await expect(_Router(), "router.json").classify(_Turn("find jobs"))
+    await expect(_Router("find jobs"), "router.json").classify()
 
     with pytest.raises(CassetteMissError):
-        await expect(_Router("Does the user ask for work?"), "router.json", record_mode=RecordMode.NONE).classify(
-            _Turn("find jobs")
-        )
+        await expect(
+            _Router("find jobs", "Does the user ask for work?"), "router.json", record_mode=RecordMode.NONE
+        ).classify()
 
 
 async def test_assertions_report_the_wrong_answers(tmp_path: Path) -> None:
     configure(cache_dir=tmp_path)
-    session = record(_Router(), "router.json")
-    await session.classify(_Turn("find jobs"))
+    session = record(_Router("find jobs"), "router.json")
+    await session.classify()
 
     with pytest.raises(AssertionError, match=r"Expected only \['weather'\] answered yes, got \['job_search'\]"):
         session.assert_only_yes("weather")
@@ -142,19 +135,18 @@ async def test_a_decision_agent_cannot_be_prompted_with_text(tmp_path: Path) -> 
     configure(cache_dir=tmp_path)
 
     with pytest.raises(TypeError, match="classify"):
-        await record(_Router(), "router.json").prompt("find jobs")
+        await record(_Router("find jobs"), "router.json").prompt("find jobs")
 
 
-async def test_decision_judge_asks_the_agent_and_reports_its_probability() -> None:
-    agent = _Judge()
-    judge = DecisionJudgeAgent(agent, judge_id="decision:test")
+async def test_decision_judge_builds_the_agent_per_request_and_reports_its_probability() -> None:
+    judge = DecisionJudgeAgent(_Judge, judge_id="decision:test")
 
     verdict = await judge.evaluate(kind="satisfy", prompt="hi", response_text="Hello!", expectation="Greets back.")
 
     assert verdict.passed is True
     assert verdict.score == pytest.approx(0.88)
     assert verdict.judge_id == "decision:test"
-    assert agent.requests == [JudgeRequest("satisfy", "hi", "Hello!", "Greets back.")]
+    assert _Judge.requests == [JudgeRequest("satisfy", "hi", "Hello!", "Greets back.")]
 
 
 async def test_an_async_turn_function_is_a_target(tmp_path: Path) -> None:

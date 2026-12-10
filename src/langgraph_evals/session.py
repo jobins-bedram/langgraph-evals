@@ -15,7 +15,7 @@ from langgraph_evals.cassette import (
     resolve_cassette_path,
 )
 from langgraph_evals.config import RecordMode, get_default_judge, get_record_mode
-from langgraph_evals.decision import DecisionRunner, subject_key
+from langgraph_evals.decision import DecisionRunner, state_key
 from langgraph_evals.judge import Judge
 from langgraph_evals.models import JudgeVerdict, TokenUsage, ToolCallRecord, TurnRecord, serialize_message
 
@@ -146,7 +146,7 @@ class EvalSession:
         config: dict[str, Any] | None = None,
     ) -> TurnRecord:
         if isinstance(self._runner, DecisionRunner):
-            raise TypeError("A decision agent is evaluated with classify(subject), not prompt(text).")
+            raise TypeError("A decision agent is evaluated with classify(), not prompt(text).")
         history_snapshot = [dict(m) for m in self.history]
         turn_messages: list[dict[str, Any]] = [*history_snapshot, {"role": "user", "content": text}]
 
@@ -183,11 +183,11 @@ class EvalSession:
             self.history = [*turn_messages, {"role": "assistant", "content": turn.response_text}]
         return turn
 
-    async def classify(self, subject: Any) -> TurnRecord:
+    async def classify(self) -> TurnRecord:
         if not isinstance(self._runner, DecisionRunner):
-            raise TypeError("classify(subject) needs a decision agent; use prompt(text) for a graph or callable.")
+            raise TypeError("classify() needs a decision agent; use prompt(text) for a graph or callable.")
         runner = self._runner
-        prompt = subject_key(runner.agent, subject)
+        prompt = state_key(runner.agent)
 
         turn: TurnRecord | None = None
         cache_key: str | None = None
@@ -203,7 +203,7 @@ class EvalSession:
                     raise CassetteMissError(self._cassette_store.path, prompt, cache_key)
 
         if turn is None:
-            turn = await runner.run_decision(subject)
+            turn = await runner.run_decision()
             if self._cassette_store is not None and cache_key is not None:
                 self._cassette_store.set(cache_key, turn)
 
@@ -213,7 +213,7 @@ class EvalSession:
     def decisions(self) -> dict[str, Any]:
         raw = self._require_last_turn().raw or {}
         if "decisions" not in raw:
-            raise AssertionError("The last turn holds no decisions; classify(subject) a decision agent first.")
+            raise AssertionError("The last turn holds no decisions; classify() a decision agent first.")
         return dict(raw["decisions"])
 
     def probabilities(self) -> dict[str, float]:

@@ -1,7 +1,7 @@
 import hashlib
 import json
 import time
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Any, Protocol, runtime_checkable
 
@@ -19,9 +19,9 @@ class DecisionOutcome(Protocol):
 class DecisionAgent(Protocol):
     def questions(self) -> Mapping[str, Any]: ...
 
-    def state(self, subject: Any) -> Any: ...
+    def state(self) -> Any: ...
 
-    async def classify(self, subject: Any) -> DecisionOutcome: ...
+    async def classify(self) -> DecisionOutcome: ...
 
 
 def _describe(value: Any) -> Any:
@@ -40,8 +40,8 @@ def questions_fingerprint(agent: DecisionAgent) -> str:
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
 
-def subject_key(agent: DecisionAgent, subject: Any) -> str:
-    return json.dumps(agent.state(subject), sort_keys=True, default=str, ensure_ascii=False)
+def state_key(agent: DecisionAgent) -> str:
+    return json.dumps(agent.state(), sort_keys=True, default=str, ensure_ascii=False)
 
 
 class DecisionRunner:
@@ -49,10 +49,10 @@ class DecisionRunner:
         self.agent = agent
         self.fingerprint = questions_fingerprint(agent)
 
-    async def run_decision(self, subject: Any) -> TurnRecord:
-        prompt = subject_key(self.agent, subject)
+    async def run_decision(self) -> TurnRecord:
+        prompt = state_key(self.agent)
         started_at = time.monotonic()
-        outcome = await self.agent.classify(subject)
+        outcome = await self.agent.classify()
         response_time_s = time.monotonic() - started_at
         decisions = dict(outcome.as_dict())
         probabilities = dict(outcome.probabilities())
@@ -75,17 +75,19 @@ class JudgeRequest:
 
 
 class DecisionJudgeAgent:
-    def __init__(self, agent: DecisionAgent, *, judge_id: str | None = None, key: str = "passed") -> None:
+    def __init__(
+        self, agent: Callable[[JudgeRequest], DecisionAgent], *, judge_id: str | None = None, key: str = "passed"
+    ) -> None:
         self._agent = agent
         self._key = key
-        self._judge_id = judge_id or f"decision:{type(agent).__name__}"
+        self._judge_id = judge_id or f"decision:{getattr(agent, '__name__', type(agent).__name__)}"
 
     @property
     def judge_id(self) -> str:
         return self._judge_id
 
     async def evaluate(self, *, kind: str, prompt: str, response_text: str, expectation: str) -> JudgeVerdict:
-        outcome = await self._agent.classify(JudgeRequest(kind, prompt, response_text, expectation))
+        outcome = await self._agent(JudgeRequest(kind, prompt, response_text, expectation)).classify()
         passed = outcome.as_dict()[self._key]
         score = outcome.probabilities().get(self._key)
         reason = f"decision probability={score:.3f}" if score is not None else f"decision={passed}"
