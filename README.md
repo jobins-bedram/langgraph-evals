@@ -166,6 +166,23 @@ An `async def turn(messages, config)` function is also a target, so a whole appl
 
 ## Faking Responses
 
+### Unit Testing Agent Factories (`fake`)
+
+`fake(factory, responses)` compiles and runs your real LangGraph agent against a scripted model (no network calls) while executing real tools, middleware, and `astream_events` v2 events. `responses` can be an input-keyed dict (with optional `"*"` fallback) or a sequential list of `str`, `AIMessage`, or `ToolCall` turns:
+
+```python
+from langchain_core.messages import AIMessage, HumanMessage, ToolCall
+from langgraph_evals import fake
+
+call = ToolCall(name="job_search_tool", args={"query": "python"}, id="tc-1", type="tool_call")
+agent = fake(create_job_search_agent, {"find python": [call, AIMessage(content="Done")]})
+
+result = await agent.run({"messages": [HumanMessage(content="find python")]})
+result.assert_tool_called("job_search_tool").assert_model_calls(2)
+```
+
+### Faking `RecordableMixin` Sessions
+
 `RecordableMixin.fake(responses, *, messages=None)` replays `str`, `AIMessage`, or `TurnRecord` items in order without calling a model, raising `RuntimeError` if prompted past the end:
 
 ```python
