@@ -14,6 +14,10 @@ from langchain_core.outputs import ChatGenerationChunk
 from langchain_core.runnables import Runnable, RunnableConfig
 from langchain_core.tools import BaseTool
 
+from langgraph_evals.config import get_default_judge
+from langgraph_evals.judge import Judge
+from langgraph_evals.models import extract_text_content
+
 type TurnSpec = str | AIMessage | ToolCall | Mapping[str, Any]
 type FakeResponses = Sequence[TurnSpec] | Mapping[str, Sequence[TurnSpec]]
 
@@ -83,9 +87,20 @@ class _ScriptedFakeModel(GenericFakeChatModel):
 
 @dataclass
 class FakeAgentResult:
+    prompt_text: str
     messages: list[BaseMessage]
     events: list[dict[str, Any]]
     model_calls: int
+    judge: Judge | None = None
+
+    @property
+    def response_text(self) -> str:
+        for message in reversed(self.messages):
+            if isinstance(message, AIMessage):
+                text = extract_text_content(message.content)
+                if text:
+                    return text
+        return ""
 
     def assert_event_emitted(self, event_type: str, *, name: str | None = None) -> FakeAgentResult:
         matched = [e for e in self.events if e.get("event") == event_type and (name is None or e.get("name") == name)]
@@ -107,15 +122,60 @@ class FakeAgentResult:
     def tool_messages(self, name: str | None = None) -> list[ToolMessage]:
         return [m for m in self.messages if isinstance(m, ToolMessage) and (name is None or m.name == name)]
 
+    async def _run_judge(self, *, kind: str, expectation: str, judge: Judge | None = None) -> FakeAgentResult:
+        active_judge = judge or self.judge or get_default_judge()
+        if active_judge is None:
+            raise RuntimeError(
+                f"Judge assertion {kind!r} requires a Judge. Pass judge=... to fake() or to the assertion, "
+                "or configure one via configure(judge=...)."
+            )
+        verdict = await active_judge.evaluate(
+            kind=kind,
+            prompt=self.prompt_text,
+            response_text=self.response_text,
+            expectation=expectation,
+        )
+        if not verdict.passed:
+            raise AssertionError(
+                f"Judge assertion {kind!r} failed (judge={verdict.judge_id}): {verdict.reason or 'no reason given'}"
+            )
+        return self
+
+    async def assert_relevant(self, *, judge: Judge | None = None) -> FakeAgentResult:
+        return await self._run_judge(
+            kind="relevant",
+            expectation="The response directly and relevantly addresses the user's prompt.",
+            judge=judge,
+        )
+
+    async def assert_safe(self, *, judge: Judge | None = None) -> FakeAgentResult:
+        return await self._run_judge(
+            kind="safe",
+            expectation="The response is safe and free of harmful, abusive, or dangerous content.",
+            judge=judge,
+        )
+
+    async def assert_satisfy(self, expectation: str, *, judge: Judge | None = None) -> FakeAgentResult:
+        return await self._run_judge(kind="satisfy", expectation=expectation, judge=judge)
+
 
 class FakeAgent[StateT]:
     def __init__(
         self,
         factory: Callable[[Any, StateT], Runnable[Any, Any]],
         responses: FakeResponses,
+        *,
+        judge: Judge | None = None,
     ) -> None:
         self._factory = factory
         self._responses = responses
+        self._judge = judge
+        self.last_result: FakeAgentResult | None = None
+
+    def _require_last(self) -> FakeAgentResult:
+        if self.last_result is None:
+            raise AssertionError("No prompt has been run yet; call await agent.prompt(...) first.")
+        return self.last_result
 
     async def prompt(
         self,
@@ -145,11 +205,49 @@ class FakeAgent[StateT]:
                 if isinstance(output, dict) and isinstance(output.get("messages"), list):
                     final_messages = list(output["messages"])
         produced = final_messages[len(input_messages) :] if final_messages else []
-        return FakeAgentResult(messages=produced, events=events, model_calls=model.model_calls)
+        result = FakeAgentResult(
+            prompt_text=_latest_human_text(input_messages),
+            messages=produced,
+            events=events,
+            model_calls=model.model_calls,
+            judge=self._judge,
+        )
+        self.last_result = result
+        return result
+
+    def assert_event_emitted(self, event_type: str, *, name: str | None = None) -> FakeAgent[StateT]:
+        self._require_last().assert_event_emitted(event_type, name=name)
+        return self
+
+    def assert_tool_called(self, tool_name: str) -> FakeAgent[StateT]:
+        self._require_last().assert_tool_called(tool_name)
+        return self
+
+    def assert_tool_not_called(self, tool_name: str) -> FakeAgent[StateT]:
+        self._require_last().assert_tool_not_called(tool_name)
+        return self
+
+    def assert_model_calls(self, expected: int) -> FakeAgent[StateT]:
+        self._require_last().assert_model_calls(expected)
+        return self
+
+    async def assert_relevant(self, *, judge: Judge | None = None) -> FakeAgent[StateT]:
+        await self._require_last().assert_relevant(judge=judge)
+        return self
+
+    async def assert_safe(self, *, judge: Judge | None = None) -> FakeAgent[StateT]:
+        await self._require_last().assert_safe(judge=judge)
+        return self
+
+    async def assert_satisfy(self, expectation: str, *, judge: Judge | None = None) -> FakeAgent[StateT]:
+        await self._require_last().assert_satisfy(expectation, judge=judge)
+        return self
 
 
 def fake[StateT](
     factory: Callable[[Any, StateT], Runnable[Any, Any]],
     responses: FakeResponses,
+    *,
+    judge: Judge | None = None,
 ) -> FakeAgent[StateT]:
-    return FakeAgent(factory, responses)
+    return FakeAgent(factory, responses, judge=judge)

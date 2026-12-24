@@ -9,7 +9,7 @@ from langgraph.graph import END, START, StateGraph
 from langgraph.graph.message import add_messages
 from langgraph.prebuilt import ToolNode
 
-from langgraph_evals import fake
+from langgraph_evals import JudgeVerdict, fake
 
 
 class _State(TypedDict):
@@ -87,3 +87,41 @@ async def test_fake_raises_key_error_for_unmapped_input_without_wildcard() -> No
 
     with pytest.raises(KeyError, match="unmapped"):
         await agent.prompt("unmapped")
+
+
+class _StubJudge:
+    judge_id = "stub-judge"
+
+    def __init__(self, *, passed: bool = True, reason: str = "looks good") -> None:
+        self.passed = passed
+        self.reason = reason
+        self.calls: list[dict[str, str]] = []
+
+    async def evaluate(self, *, kind: str, prompt: str, response_text: str, expectation: str) -> JudgeVerdict:
+        self.calls.append({"kind": kind, "prompt": prompt, "response_text": response_text, "expectation": expectation})
+        return JudgeVerdict(
+            passed=self.passed, score=1.0 if self.passed else 0.0, reason=self.reason, judge_id=self.judge_id
+        )
+
+
+async def test_fake_supports_judge_assertions_on_agent_and_result() -> None:
+    judge = _StubJudge(passed=True)
+    agent = fake(_build_agent, {"find python": ["Here are Python jobs."]}, judge=judge)
+
+    await agent.prompt("find python")
+    agent.assert_model_calls(1)
+    await agent.assert_relevant()
+    await agent.assert_safe()
+    await agent.assert_satisfy("Mentions Python jobs")
+
+    assert [c["kind"] for c in judge.calls] == ["relevant", "safe", "satisfy"]
+    assert judge.calls[0]["prompt"] == "find python"
+    assert judge.calls[0]["response_text"] == "Here are Python jobs."
+
+
+async def test_fake_judge_assertion_raises_on_failure() -> None:
+    agent = fake(_build_agent, {"hi": ["unrelated"]}, judge=_StubJudge(passed=False, reason="off topic"))
+
+    await agent.prompt("hi")
+    with pytest.raises(AssertionError, match="off topic"):
+        await agent.assert_relevant()

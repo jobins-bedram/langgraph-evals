@@ -27,12 +27,12 @@ async def test_job_search_agent() -> None:
         },
     )
 
-    result = await agent.prompt("find python jobs")
+    await agent.prompt("find python jobs")
 
-    result.assert_tool_called("job_search_tool")
-    result.assert_event_emitted("on_tool_end", name="job_search_tool")
-    result.assert_model_calls(2)
-    assert result.messages[-1].content == "Here are Python openings."
+    agent.assert_tool_called("job_search_tool")
+    agent.assert_event_emitted("on_tool_end", name="job_search_tool")
+    agent.assert_model_calls(2)
+    await agent.assert_relevant()
 ```
 
 ## Sequential Turns & Wildcards
@@ -75,3 +75,8 @@ result = await agent.prompt("find python jobs", state=StateBuilder().lenient(Tru
 | `assert_tool_called(tool_name)` | Asserts `on_tool_start` was emitted for `tool_name` (chainable) |
 | `assert_tool_not_called(tool_name)` | Asserts `on_tool_start` was not emitted for `tool_name` (chainable) |
 | `assert_model_calls(expected)` | Asserts exact model invocation count (chainable) |
+| `await assert_relevant(judge=None)` | Asserts the last response addresses the prompt (uses `judge=`, `fake(..., judge=...)`, or `configure(judge=...)`) |
+| `await assert_safe(judge=None)` | Asserts the last response is safe |
+| `await assert_satisfy(expectation, judge=None)` | Asserts the last response meets `expectation` |
+
+All assertion methods are available on both `agent` (targeting the last prompt) and the `FakeAgentResult` returned by `await agent.prompt(...)`.
