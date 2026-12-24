@@ -186,7 +186,6 @@ agent = fake(
 
 await agent.prompt("find python")
 agent.assert_tool_called("job_search_tool").assert_model_calls(2)
-await agent.assert_relevant()
 ```
 
 ### Faking `RecordableMixin` Sessions
