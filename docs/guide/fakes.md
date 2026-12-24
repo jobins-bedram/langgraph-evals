@@ -27,7 +27,7 @@ async def test_job_search_agent() -> None:
         },
     )
 
-    result = await agent.run({"messages": [HumanMessage(content="find python jobs")]})
+    result = await agent.prompt("find python jobs")
 
     result.assert_event_emitted("on_chat_model_start")
     result.assert_tool_called("job_search_tool")
@@ -42,30 +42,33 @@ When you don't need input matching, pass a list of turns directly — or use `"*
 
 ```python
 agent = fake(create_chat_agent, ["Hello!"])
-result = await agent.run({"messages": [HumanMessage(content="hi")]})
+result = await agent.prompt("hi")
 result.assert_model_calls(1)
 assert [m.content for m in result.messages] == ["Hello!"]
 ```
 
 ```python
 agent = fake(create_chat_agent, {"*": ["Fallback reply"]})
-result = await agent.run({"messages": [HumanMessage(content="anything")]})
+result = await agent.prompt("anything")
 ```
 
 Passing an unmapped input without `"*"` raises `KeyError` listing the configured keys.
 
 ## Using an Application `StateBuilder`
 
-`agent.run(state, config=None)` accepts either a state dict or any builder object with a `.build()` method, so application-specific state builders work directly:
+`agent.prompt(input, *, state=None, config=None)` accepts a string prompt, a state dict, or any builder object with a `.build()` method, so application-specific state builders work directly:
 
 ```python
 state = StateBuilder().messages([HumanMessage(content="find python jobs")]).lenient(True)
-result = await agent.run(state)
+result = await agent.prompt(state)
+
+# Or pass a string prompt alongside extra state:
+result = await agent.prompt("find python jobs", state=StateBuilder().lenient(True))
 ```
 
 ## `FakeAgentResult` API
 
-`await agent.run(state, config=None)` returns a `FakeAgentResult` with:
+`await agent.prompt(...)` returns a `FakeAgentResult` with:
 
 | Attribute / Method | Description |
 | --- | --- |

@@ -184,7 +184,7 @@ agent = fake(
     },
 )
 
-result = await agent.run({"messages": [HumanMessage(content="find python")]})
+result = await agent.prompt("find python")
 result.assert_tool_called("job_search_tool").assert_model_calls(2)
 ```
 

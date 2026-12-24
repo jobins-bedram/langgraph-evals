@@ -54,7 +54,7 @@ async def test_fake_runs_input_keyed_tool_call_and_follow_up_message() -> None:
     call = ToolCall(name="lookup_tool", args={"query": "python"}, id="tc-1", type="tool_call")
     agent = fake(_build_agent, {"find python": [call, AIMessage(content="Here are Python results.")]})
 
-    result = await agent.run(_StateBuilder([HumanMessage(content="find python")]))
+    result = await agent.prompt(_StateBuilder([HumanMessage(content="find python")]))
 
     result.assert_event_emitted("on_chat_model_start")
     result.assert_tool_called("lookup_tool")
@@ -67,7 +67,7 @@ async def test_fake_runs_input_keyed_tool_call_and_follow_up_message() -> None:
 async def test_fake_supports_sequential_turns_and_string_shorthand() -> None:
     agent = fake(_build_agent, ["Hello there!"])
 
-    result = await agent.run({"messages": [HumanMessage(content="hi")]})
+    result = await agent.prompt("hi")
 
     result.assert_tool_not_called("lookup_tool")
     result.assert_model_calls(1)
@@ -77,7 +77,7 @@ async def test_fake_supports_sequential_turns_and_string_shorthand() -> None:
 async def test_fake_uses_wildcard_fallback_when_input_is_unmapped() -> None:
     agent = fake(_build_agent, {"*": ["Fallback reply"]})
 
-    result = await agent.run({"messages": [HumanMessage(content="anything")]})
+    result = await agent.prompt("anything")
 
     assert [m.content for m in result.messages] == ["Fallback reply"]
 
@@ -86,4 +86,4 @@ async def test_fake_raises_key_error_for_unmapped_input_without_wildcard() -> No
     agent = fake(_build_agent, {"hi": ["hello"]})
 
     with pytest.raises(KeyError, match="unmapped"):
-        await agent.run({"messages": [HumanMessage(content="unmapped")]})
+        await agent.prompt("unmapped")

@@ -117,8 +117,19 @@ class FakeAgent[StateT]:
         self._factory = factory
         self._responses = responses
 
-    async def run(self, state: Any, config: RunnableConfig | None = None) -> FakeAgentResult:
-        built_state: StateT = state.build() if hasattr(state, "build") else state
+    async def prompt(
+        self,
+        input: str | Any,
+        *,
+        state: Any = None,
+        config: RunnableConfig | None = None,
+    ) -> FakeAgentResult:
+        if isinstance(input, str):
+            base: dict[str, Any] = dict(state.build() if hasattr(state, "build") else (state or {}))
+            base["messages"] = [*base.get("messages", []), HumanMessage(content=input)]
+            built_state = cast(StateT, base)
+        else:
+            built_state = cast(StateT, input.build() if hasattr(input, "build") else input)
         input_messages = list(cast(Mapping[str, Any], built_state).get("messages", []))
         turns = _resolve_turns(self._responses, input_messages)
         model = _ScriptedFakeModel(messages=iter(turns))
