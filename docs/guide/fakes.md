@@ -58,10 +58,6 @@ Passing an unmapped input without `"*"` raises `KeyError` listing the configured
 `agent.prompt(input, *, state=None, config=None)` accepts a string prompt, a state dict, or any builder object with a `.build()` method, so application-specific state builders work directly:
 
 ```python
-state = StateBuilder().messages([HumanMessage(content="find python jobs")]).lenient(True)
-result = await agent.prompt(state)
-
-# Or pass a string prompt alongside extra state:
 result = await agent.prompt("find python jobs", state=StateBuilder().lenient(True))
 ```
 
