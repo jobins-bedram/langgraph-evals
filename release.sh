@@ -61,7 +61,7 @@ PY
 
 uv lock
 
-git add pyproject.toml uv.lock
+git add pyproject.toml
 git commit -m "chore: release ${TAG}"
 git tag -a "$TAG" -m "Release ${TAG}"
 git push origin main "$TAG"
