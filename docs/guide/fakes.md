@@ -29,7 +29,6 @@ async def test_job_search_agent() -> None:
 
     result = await agent.prompt("find python jobs")
 
-    result.assert_event_emitted("on_chat_model_start")
     result.assert_tool_called("job_search_tool")
     result.assert_event_emitted("on_tool_end", name="job_search_tool")
     result.assert_model_calls(2)
