@@ -174,8 +174,15 @@ An `async def turn(messages, config)` function is also a target, so a whole appl
 from langchain_core.messages import AIMessage, HumanMessage, ToolCall
 from langgraph_evals import fake
 
-call = ToolCall(name="job_search_tool", args={"query": "python"}, id="tc-1", type="tool_call")
-agent = fake(create_job_search_agent, {"find python": [call, AIMessage(content="Done")]})
+agent = fake(
+    create_job_search_agent,
+    {
+        "find python": [
+            ToolCall(name="job_search_tool", args={"query": "python"}, id="tc-1", type="tool_call"),
+            AIMessage(content="Done"),
+        ]
+    },
+)
 
 result = await agent.run({"messages": [HumanMessage(content="find python")]})
 result.assert_tool_called("job_search_tool").assert_model_calls(2)

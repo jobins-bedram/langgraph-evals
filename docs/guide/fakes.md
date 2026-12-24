@@ -17,10 +17,14 @@ from langgraph_evals import fake
 
 
 async def test_job_search_agent() -> None:
-    call = ToolCall(name="job_search_tool", args={"query": "python"}, id="tc-1", type="tool_call")
     agent = fake(
         create_job_search_agent,
-        {"find python jobs": [call, AIMessage(content="Here are Python openings.")]},
+        {
+            "find python jobs": [
+                ToolCall(name="job_search_tool", args={"query": "python"}, id="tc-1", type="tool_call"),
+                AIMessage(content="Here are Python openings."),
+            ]
+        },
     )
 
     result = await agent.run({"messages": [HumanMessage(content="find python jobs")]})
