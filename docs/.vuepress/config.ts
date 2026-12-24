@@ -30,6 +30,7 @@ export default defineUserConfig({
             '/guide/core.md',
             '/guide/cassettes.md',
             '/guide/assertions.md',
+            '/guide/fakes.md',
             '/guide/recordable.md',
           ],
         },
